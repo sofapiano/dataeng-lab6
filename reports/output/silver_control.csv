@@ -1,0 +1,8 @@
+metric,got,expected
+rows,4176,4176
+with_skills,3093,3093
+has_salary,1492,1492
+rur,1366,1366
+salary_valid,1363,1363
+working_sample,1087,1087
+uniq_skills,1138,1138

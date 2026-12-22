@@ -8,3 +8,6 @@ spark-warehouse/
 derby.log
 configs/settings.env
 docs/plan.md
+data/staging/
+*.crc
+

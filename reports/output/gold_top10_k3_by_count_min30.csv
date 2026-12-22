@@ -1,0 +1,11 @@
+k,skill1,skill2,skill3,stack,n_vacancies,n_salary,median_salary,min_n_threshold,variant_number
+3,android,android sdk,kotlin,android + android sdk + kotlin,393,137,180000.0,30,9
+3,android,java,kotlin,android + java + kotlin,370,138,165000.0,30,9
+3,android sdk,java,kotlin,android sdk + java + kotlin,290,88,150000.0,30,9
+3,android,android sdk,java,android + android sdk + java,254,94,165000.0,30,9
+3,android,git,kotlin,android + git + kotlin,236,101,150000.0,30,9
+3,git,java,kotlin,git + java + kotlin,209,95,150000.0,30,9
+3,android sdk,git,kotlin,android sdk + git + kotlin,188,68,180000.0,30,9
+3,android,android sdk,git,android + android sdk + git,181,71,179220.0,30,9
+3,android,kotlin,mvvm,android + kotlin + mvvm,161,56,150000.0,30,9
+3,git,ios,swift,git + ios + swift,160,76,160000.0,30,9

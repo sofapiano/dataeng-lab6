@@ -1,0 +1,19 @@
+==============================================================================
+ЭТАП 1. BRONZE — сырой слой (Parquet, все колонки строковые)
+==============================================================================
+источник: D:/VSCode-projects/data-eng/dataeng_lab3/data/raw/it_vacancies_2024.csv
+таблица:  bronze.it_vacancies | warehouse: s3://hh-lake/lake6/warehouse
+location: s3://hh-lake/lake6/warehouse/bronze/it_vacancies
+прочитано строк: 229388 (ожидали 229388)
+строк с пустым vacancy_id: 0 (ожидали 0)
+staging: 6 файл(ов), 348.7 МБ
+  загружен part-00000-a7c7a3a5-7742-4676-9b44-878f3b31f64f-c000.snappy.parquet (55.5 МБ)
+  загружен part-00001-a7c7a3a5-7742-4676-9b44-878f3b31f64f-c000.snappy.parquet (54.6 МБ)
+  загружен part-00002-a7c7a3a5-7742-4676-9b44-878f3b31f64f-c000.snappy.parquet (54.4 МБ)
+  загружен part-00003-a7c7a3a5-7742-4676-9b44-878f3b31f64f-c000.snappy.parquet (55.7 МБ)
+  загружен part-00004-a7c7a3a5-7742-4676-9b44-878f3b31f64f-c000.snappy.parquet (54.5 МБ)
+  загружен part-00005-a7c7a3a5-7742-4676-9b44-878f3b31f64f-c000.snappy.parquet (74.1 МБ)
+в таблице: 229388 строк, 6 файл(ов), 348.7 МБ
+типы колонок в схеме Iceberg: ['string'] (по заданию должно быть только string)
+снапшот 7119839226401164933, операция append
+ГОТОВО за 40.5 c

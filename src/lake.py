@@ -20,6 +20,14 @@ from pyiceberg.catalog import load_catalog
 from src.config import REPO_ROOT, load_settings, prepare_env
 
 
+def _say(log, msg: str) -> None:
+    """Пишем в транскрипт, если он передан, иначе просто в консоль."""
+    if log is None:
+        print(msg)
+    else:
+        log.log(msg)
+
+
 def s3_client():
     s = load_settings()
     return boto3.client(
@@ -66,6 +74,8 @@ def get_spark(app_name: str = "dz6"):
         .config("spark.sql.session.timeZone", "UTC")
         .config("spark.sql.ansi.enabled", "false")          # cast мусора -> NULL, как TRY_CAST в ДЗ3
         .config("spark.sql.parquet.columnarReaderBatchSize", "1024")  # меньше памяти на батч
+        .config("spark.sql.execution.arrow.pyspark.enabled", "true")  # быстрый toPandas
+        .config("spark.sql.execution.arrow.pyspark.fallback.enabled", "true")
         .config("spark.ui.showConsoleProgress", "false")
         .config("spark.hadoop.mapreduce.fileoutputcommitter.marksuccessfuljobs", "false")
         .config("spark.driver.host", "127.0.0.1")
@@ -82,16 +92,22 @@ def staging_dir(name: str) -> Path:
 
 
 def spark_to_parquet(df, name: str, n_files: int = 4) -> Path:
-    """Мостик 1a: Spark пишет Parquet в локальный staging."""
+    """Мостик 1a: Spark пишет Parquet в локальный staging.
+    parquet.block.size ограничивает буфер строковой группы — важно при 1.5 ГБ heap."""
     out = staging_dir(name)
-    df.coalesce(n_files).write.mode("overwrite").option("compression", "snappy").parquet(out.as_uri())
+    (
+        df.coalesce(n_files).write.mode("overwrite")
+        .option("compression", "snappy")
+        .option("parquet.block.size", 64 * 1024 * 1024)
+        .parquet(out.as_uri())
+    )
     return out
 
 
-def upload_and_register(table, local_dir: Path) -> list[str]:
+def upload_and_register(table, local_dir: Path, snapshot_properties=None, log=None) -> list[str]:
     """Мостик 1b: готовые Parquet уезжают в S3 и регистрируются в таблице
-    через add_files — данные НЕ переписываются, Iceberg просто берёт их
-    под управление (собирает статистики из футеров файлов)."""
+    через add_files — данные НЕ переписываются, Iceberg берёт их под управление
+    (читает футеры файлов и собирает статистики)."""
     s = load_settings()
     c = s3_client()
     prefix = f"{table.location()}/data"          # s3://bucket/.../table/data
@@ -101,16 +117,17 @@ def upload_and_register(table, local_dir: Path) -> list[str]:
         key = f"{base_key}/{f.name}"
         c.upload_file(str(f), bucket, key)
         uris.append(f"s3://{bucket}/{key}")
-        print(f"  загружен {f.name} ({f.stat().st_size / 1024 / 1024:.1f} МБ)")
-    table.add_files(uris, snapshot_properties={"source": "spark-parquet", "files": str(len(uris))})
+        _say(log, f"  загружен {f.name} ({f.stat().st_size / 1024 / 1024:.1f} МБ)")
+    props = {"source": "spark-parquet", "files": str(len(uris))}
+    props.update(snapshot_properties or {})
+    table.add_files(uris, snapshot_properties=props)
     return uris
 
 
-def iceberg_to_spark(table, spark, name: str, selected_fields=None, snapshot_id=None):
+def iceberg_to_spark(table, spark, name: str, selected_fields=None, snapshot_id=None, log=None):
     """Мостик 2: читаем таблицу через PyIceberg батчами и кладём в staging,
-    Spark читает уже локальный Parquet. Так в память никогда не попадает
-    весь датасет, а колонка description (главные 800 МБ) вообще не читается,
-    если её нет в selected_fields."""
+    Spark читает уже локальный Parquet. В память никогда не попадает весь
+    датасет, а description не читается вовсе, если её нет в selected_fields."""
     kwargs = {}
     if selected_fields:
         kwargs["selected_fields"] = tuple(selected_fields)
@@ -119,23 +136,89 @@ def iceberg_to_spark(table, spark, name: str, selected_fields=None, snapshot_id=
 
     out = staging_dir(name)
     reader = table.scan(**kwargs).to_arrow_batch_reader()
-    n = 0
+    n, i = 0, -1
     for i, batch in enumerate(reader):
         pq.write_table(pa.Table.from_batches([batch]), out / f"part-{i:05d}.parquet", compression="snappy")
         n += batch.num_rows
-    print(f"  из Iceberg прочитано {n} строк в {i + 1} файл(ов)")
+    _say(log, f"  из Iceberg прочитано {n} строк в {i + 1} файл(ов)")
     return spark.read.parquet(out.as_uri())
 
 
-def spark_to_iceberg(df, table, mode: str = "append"):
-    """Мостик 3: маленькие результаты (silver/gold) отдаём PyIceberg'у.
-    Приводим Arrow-типы к канонным типам схемы таблицы (large_string и т.п.)."""
-    arrow = pa.Table.from_pandas(df.toPandas(), preserve_index=False)
-    arrow = arrow.cast(table.schema().as_arrow())
+def arrow_from_spark(df, table) -> pa.Table:
+    """Spark DataFrame -> Arrow по ЯВНОЙ схеме таблицы Iceberg.
+    Явная схема важна: без неё pyarrow угадывает типы, и, например, колонка
+    из одних пустых списков превращается в list<null> и не приводится к list<string>."""
+    schema = table.schema().as_arrow()
+    pdf = df.toPandas()
+    for field in schema:
+        if pa.types.is_large_list(field.type) or pa.types.is_list(field.type):
+            # numpy-массивы из Spark превращаем в обычные списки
+            pdf[field.name] = pdf[field.name].map(lambda x: None if x is None else list(x))
+    return pa.Table.from_pandas(pdf, schema=schema, preserve_index=False)
+
+
+def spark_to_iceberg(df, table, mode: str = "append", log=None):
+    """Мостик 3: маленькие результаты (silver/gold) отдаём PyIceberg'у."""
+    arrow = arrow_from_spark(df, table)
     if mode == "append":
         table.append(arrow)
     elif mode == "overwrite":
         table.overwrite(arrow)
     else:
         raise ValueError(mode)
-    print(f"  записано {arrow.num_rows} строк, снапшот {table.current_snapshot().snapshot_id}")
+    _say(log, f"  записано {arrow.num_rows} строк, снапшот {table.current_snapshot().snapshot_id}")
+
+
+def delete_s3_prefix(prefix_uri: str) -> int:
+    """Удаляет все объекты под s3://bucket/key — нужно для --recreate."""
+    c = s3_client()
+    bucket, _, key = prefix_uri[len("s3://"):].partition("/")
+    total, token = 0, None
+    while True:
+        kw = {"Bucket": bucket, "Prefix": key}
+        if token:
+            kw["ContinuationToken"] = token
+        resp = c.list_objects_v2(**kw)
+        objs = resp.get("Contents", [])
+        if objs:
+            c.delete_objects(Bucket=bucket, Delete={"Objects": [{"Key": o["Key"]} for o in objs]})
+            total += len(objs)
+        if resp.get("IsTruncated"):
+            token = resp.get("NextContinuationToken")
+        else:
+            return total
+
+
+def reset_table(catalog, identifier, schema, partition_spec=None, properties=None):
+    """Создаёт таблицу; если она есть — удаляет запись в каталоге и объекты в S3,
+    затем создаёт заново. Нужен для повторяемых запусков (--recreate)."""
+    if catalog.table_exists(identifier):
+        old = catalog.load_table(identifier)
+        location = old.location()
+        catalog.drop_table(identifier)
+        delete_s3_prefix(location)
+    kwargs = {"properties": properties or {"format-version": "2"}}
+    if partition_spec is not None:
+        kwargs["partition_spec"] = partition_spec
+    return catalog.create_table(identifier, schema=schema, **kwargs)
+
+
+def table_stats(table) -> dict:
+    """Строки/файлы/байты берём из МАНИФЕСТОВ Iceberg, а не сканированием данных:
+    это бесплатно и точно (record_count записан при коммите)."""
+    files = table.inspect.files().to_pylist()
+    return {
+        "rows": sum(f["record_count"] for f in files),
+        "files": len(files),
+        "bytes": sum(f["file_size_in_bytes"] for f in files),
+    }
+
+
+def partition_counts(table) -> dict[str, int]:
+    """Сколько строк в каждой партиции — по путям файлов (Hive-style: pub_month=2024-08)."""
+    out: dict[str, int] = {}
+    for f in table.inspect.files().to_pylist():
+        parts = [seg for seg in f["file_path"].split("/") if "=" in seg]
+        key = "/".join(parts) or "(без партиций)"
+        out[key] = out.get(key, 0) + f["record_count"]
+    return dict(sorted(out.items()))
