@@ -20,6 +20,7 @@ from src.lake import (get_catalog, get_spark, iceberg_to_spark, reset_table,
 from src.reporting import Transcript, money
 from src.schemas import GOLD_COLUMNS, GOLD_SCHEMA, TABLE_PROPS
 from src.variant import VARIANT_NUMBER
+from src.stacks import aggregate_raw, build_stacks
 
 SILVER = "silver.vacancies"
 IDENTIFIER = "gold.skill_stack_salary"
@@ -27,39 +28,6 @@ IDENTIFIER = "gold.skill_stack_salary"
 # Из reference/hw3/results/duckdb/summary.csv и salary/summary.csv:
 # k: (уникальных ключей, всего вхождений, ключей с валидной зарплатой)
 EXPECTED = {1: (1138, 17153, 625), 2: (14089, 55642, 6926), 3: (73431, 153808, 34222)}
-
-
-def build_stacks(silver_df, log):
-    """Разворачиваем навыки и собираем комбинации self-join'ом по vacancy_id
-    с условием skill1 < skill2 < skill3 — ровно как в src/sql/salary_analysis.sql.
-    Навыки внутри вакансии уникальны и отсортированы, поэтому каждая пара/тройка
-    встречается в вакансии РОВНО ОДИН раз: count(*) = число вакансий."""
-    vs = (silver_df.filter(F.size(F.col("skills")) > 0)
-          .select(F.col("vacancy_id"), F.col("salary_for_stats").alias("salary"),
-                  F.explode(F.col("skills")).alias("skill")))
-    log.log(f"развёрнутых (vacancy_id, skill): {vs.count()} (ожидали 17153)")
-
-    a, b, c = vs.alias("a"), vs.alias("b"), vs.alias("c")
-    pairs = (a.join(b, (F.col("a.vacancy_id") == F.col("b.vacancy_id"))
-                    & (F.col("a.skill") < F.col("b.skill")))
-             .select(F.col("a.vacancy_id").alias("vacancy_id"),
-                     F.col("a.salary").alias("salary"),
-                     F.col("a.skill").alias("skill1"),
-                     F.col("b.skill").alias("skill2")))
-    p = pairs.alias("p")
-    triples = (p.join(c, (F.col("p.vacancy_id") == F.col("c.vacancy_id"))
-                      & (F.col("p.skill2") < F.col("c.skill")))
-               .select(F.col("p.vacancy_id").alias("vacancy_id"),
-                       F.col("p.salary").alias("salary"),
-                       F.col("p.skill1"), F.col("p.skill2"),
-                       F.col("c.skill").alias("skill3")))
-
-    k1 = vs.select(F.lit(1).alias("k"), "vacancy_id", "salary",
-                   F.col("skill").alias("skill1"), F.lit("").alias("skill2"), F.lit("").alias("skill3"))
-    k2 = pairs.select(F.lit(2).alias("k"), "vacancy_id", "salary", "skill1", "skill2",
-                      F.lit("").alias("skill3"))
-    k3 = triples.select(F.lit(3).alias("k"), "vacancy_id", "salary", "skill1", "skill2", "skill3")
-    return k1.unionByName(k2).unionByName(k3)
 
 
 def main() -> None:
@@ -85,11 +53,7 @@ def main() -> None:
                               selected_fields=("vacancy_id", "skills", "salary_for_stats"), log=log)
         stacks = build_stacks(df, log)
 
-        agg = stacks.groupBy("k", "skill1", "skill2", "skill3").agg(
-            F.count(F.lit(1)).alias("n_vacancies"),      # каждая вакансия даёт стеку ровно 1 строку
-            F.count(F.col("salary")).alias("n_salary"),  # count по колонке игнорирует NULL
-            F.median(F.col("salary")).alias("median_raw"),  # ТОЧНАЯ медиана (при чётном n — среднее двух средних)
-        )
+        agg = aggregate_raw(stacks)
         gold = (agg
                 .withColumn("median_salary",
                             F.when(F.col("n_salary") >= F.lit(min_n), F.col("median_raw"))
