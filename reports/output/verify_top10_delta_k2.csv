@@ -1,0 +1,11 @@
+skill1,skill2,skill3,n_salary,median_raw,base_skill,n_base,med_base,delta
+jquery,mockito,,1,500000.0,jquery,5,52200.0,447800.0
+node.js,sql,,1,525000.0,sql,75,150000.0,375000.0
+javascript,kafka,,1,500000.0,javascript,90,130000.0,370000.0
+javascript,mongodb,,1,500000.0,javascript,90,130000.0,370000.0
+javascript,nosql,,1,500000.0,javascript,90,130000.0,370000.0
+javascript,redis,,1,500000.0,javascript,90,130000.0,370000.0
+node.js,английский язык,,1,525000.0,английский язык,52,156125.0,368875.0
+docker,swift,,1,525000.0,swift,205,170000.0,355000.0
+javascript,mvvm,,1,500000.0,mvvm,115,150000.0,350000.0
+kafka,mvvm,,1,500000.0,mvvm,115,150000.0,350000.0

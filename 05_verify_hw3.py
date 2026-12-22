@@ -129,37 +129,70 @@ def main() -> None:
         log.log("Пояснение: 'из них n<30' — сколько ключей эталона НЕ получат медиану")
         log.log("по новому правилу ДЗ6 (порог 30). Для троек это 62 из 105 — порог в ДЗ3 был 20.")
 
-        # --- C. Прибавка к базовому навыку (как в ДЗ3) и топ-10 по ней ---
-        log.rule("C. ПРИБАВКА К БАЗОВОМУ НАВЫКУ (delta) — как сортировались топы в ДЗ3")
+        # --- C. Прибавка (delta) — как сортировались топы в ДЗ3 ---
+        log.rule("C. ПРИБАВКА (delta) — как сортировались топы в ДЗ3")
+        # ВНИМАНИЕ: в ДЗ3 у delta ДВА разных смысла, и эталоны устроены по-разному:
+        #   k=1   — delta = медиана навыка − медиана ВСЕЙ рабочей выборки (salary_baseline),
+        #           колонки base_skill в skill_effects.csv НЕТ;
+        #   k=2,3 — delta = медиана стека − медиана его базового (самого частого) навыка,
+        #           колонки base_skill / n_base / med_base в *_effects.csv есть.
+        baseline = df.agg(F.median(F.col("salary_for_stats")).alias("med_all"),
+                          F.count(F.col("salary_for_stats")).alias("n_all")).first()
+        med_all, n_all_sal = baseline["med_all"], baseline["n_all"]
+        log.log(f"база для одиночных навыков: вся рабочая выборка — {n_all_sal} вакансий, "
+                f"медиана {money(med_all)} (в ДЗ3: 1363 и 170 000)")
+
         skill_pop = (ours.filter(F.col("k") == 1)
                      .select(F.col("skill1").alias("skill"),
                              F.col("n_vacancies").alias("n_all"),
                              F.col("n_salary").alias("n_sal"),
                              F.col("median_raw").alias("med_sal")))
+
         for k in (1, 2, 3):
-            sub = ours.filter(F.col("k") == k)
-            members = F.array(*[F.col(f"skill{i}") for i in range(1, k + 1)])
-            ex = sub.select(*KEYS, "n_salary", "median_raw", F.explode(members).alias("member"))
-            j = ex.join(skill_pop, F.col("member") == F.col("skill"))
-            # базовый навык = самый частый участник стека; при равенстве — по имени
-            w = Window.partitionBy(*KEYS).orderBy(F.col("n_all").desc(), F.col("member").asc())
-            base = (j.withColumn("rn", F.row_number().over(w)).filter(F.col("rn") == 1)
-                    .select(*KEYS, "n_salary", "median_raw",
-                            F.col("member").alias("base_skill"),
-                            F.col("n_sal").alias("n_base"), F.col("med_sal").alias("med_base"),
-                            (F.col("median_raw") - F.col("med_sal")).alias("delta")))
+            if k == 1:
+                # база — не другой навык, а вся выборка
+                base = (ours.filter(F.col("k") == 1)
+                        .select(*KEYS, "n_salary", "median_raw",
+                                F.col("skill1").alias("base_skill"),
+                                F.lit(n_all_sal).cast("long").alias("n_base"),
+                                F.lit(med_all).cast("double").alias("med_base"),
+                                (F.col("median_raw") - F.lit(med_all)).alias("delta")))
+            else:
+                sub = ours.filter(F.col("k") == k)
+                members = F.array(*[F.col(f"skill{i}") for i in range(1, k + 1)])
+                ex = sub.select(*KEYS, "n_salary", "median_raw", F.explode(members).alias("member"))
+                j = ex.join(skill_pop, F.col("member") == F.col("skill"))
+                # базовый навык = самый частый участник стека; при равенстве — по имени
+                w = Window.partitionBy(*KEYS).orderBy(F.col("n_all").desc(), F.col("member").asc())
+                base = (j.withColumn("rn", F.row_number().over(w)).filter(F.col("rn") == 1)
+                        .select(*KEYS, "n_salary", "median_raw",
+                                F.col("member").alias("base_skill"),
+                                F.col("n_sal").alias("n_base"),
+                                F.col("med_sal").alias("med_base"),
+                                (F.col("median_raw") - F.col("med_sal")).alias("delta")))
+
             ref = normalize_keys(read_csv(spark, REF / "salary" / SALARY_REF[k][1]), k)
             jb = base.alias("o").join(ref.alias("r"), KEYS)
-            bad_base = jb.filter(F.col("o.base_skill") != F.col("r.base_skill")).count()
             bad_delta = jb.filter(F.abs(F.col("o.delta") - F.col("r.delta")) > MED_TOL).count()
-            log.log(f"k={k}: расхождений base_skill={bad_base}, delta={bad_delta} (ожидали 0/0)")
-            summary.append(("delta", f"k={k}", str(bad_base), str(bad_delta), "", "OK" if bad_base == bad_delta == 0 else "!!"))
+            if k == 1:
+                # сверяем базу с колонкой med_all (base_skill в эталоне отсутствует)
+                bad_base = jb.filter(F.abs(F.col("o.med_base") - F.col("r.med_all")) > MED_TOL).count()
+                base_note = "med_all"
+            else:
+                bad_base = jb.filter(F.col("o.base_skill") != F.col("r.base_skill")).count()
+                base_note = "base_skill"
+            log.log(f"k={k}: расхождений {base_note}={bad_base}, delta={bad_delta} (ожидали 0/0)")
+            summary.append(("delta", f"k={k}", str(bad_base), str(bad_delta), "",
+                            "OK" if bad_base == bad_delta == 0 else "!!"))
+
             top = base.orderBy(F.col("delta").desc(), *KEYS).limit(10)
-            log.log(f"\nk={k}: топ-10 по прибавке к базовому навыку")
+            title = "к медиане выборки" if k == 1 else "к базовому навыку"
+            log.log(f"\nk={k}: топ-10 по прибавке {title}")
             log.table(["стек", "n c ЗП", "медиана", "база", "медиана базы", "прибавка"],
-                      [[" + ".join([r[f"skill{i}"] for i in range(1, k + 1)]),
-                        str(r["n_salary"]), money(r["median_raw"]), r["base_skill"],
-                        money(r["med_base"]), money(r["delta"])] for r in top.collect()])
+                      [[" + ".join([row[f"skill{i}"] for i in range(1, k + 1)]),
+                        str(row["n_salary"]), money(row["median_raw"]),
+                        row["base_skill"] if k > 1 else "(вся выборка)",
+                        money(row["med_base"]), money(row["delta"])] for row in top.collect()])
             top.toPandas().to_csv(out / f"verify_top10_delta_k{k}.csv", index=False, encoding="utf-8")
 
         # --- D. Содержимое таблицы gold совпадает с пересчётом ---

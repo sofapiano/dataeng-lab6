@@ -1,0 +1,11 @@
+k,skill1,skill2,skill3,stack,n_vacancies,n_salary,median_salary,min_n_threshold,variant_number
+3,android,android sdk,dagger 2,android + android sdk + dagger 2,39,29,180000.0,10,9
+3,android,android sdk,ооп,android + android sdk + ооп,64,29,130000.0,10,9
+3,android,git,ооп,android + git + ооп,55,29,150000.0,10,9
+3,android,java,rest,android + java + rest,37,29,160000.0,10,9
+3,git,ios,rest,git + ios + rest,45,29,130000.0,10,9
+3,git,java,ооп,git + java + ооп,47,29,150000.0,10,9
+3,java,kotlin,sql,java + kotlin + sql,70,29,150000.0,10,9
+3,react,react native,typescript,react + react native + typescript,64,29,156600.0,10,9
+3,android,git,rest api,android + git + rest api,37,28,130000.0,10,9
+3,android sdk,dagger 2,kotlin,android sdk + dagger 2 + kotlin,41,28,198750.0,10,9

@@ -1,0 +1,11 @@
+skill1,skill2,skill3,n_salary,median_raw,base_skill,n_base,med_base,delta
+mockito,,,2,500000.0,mockito,1363,170000.0,330000.0
+async,,,2,477300.0,async,1363,170000.0,307300.0
+await,,,2,477300.0,await,1363,170000.0,307300.0
+java core,,,1,450000.0,java core,1363,170000.0,280000.0
+qml,,,1,425000.0,qml,1363,170000.0,255000.0
+qt,,,1,425000.0,qt,1363,170000.0,255000.0
+stl,,,1,425000.0,stl,1363,170000.0,255000.0
+bug tracking systems,,,2,400000.0,bug tracking systems,1363,170000.0,230000.0
+istio,,,3,400000.0,istio,1363,170000.0,230000.0
+keycloak,,,3,400000.0,keycloak,1363,170000.0,230000.0

@@ -1,0 +1,10 @@
+block,scope,only_ours,only_ref,mismatches,status
+freq,k=1,0,0,0,OK
+freq,k=2,0,0,0,OK
+freq,k=3,0,0,0,OK
+salary,k=1,0,0,0/0,OK
+salary,k=2,0,0,0/0,OK
+salary,k=3,0,0,0/0,OK
+delta,k=1,0,0,,OK
+delta,k=2,0,0,,OK
+delta,k=3,0,0,,OK

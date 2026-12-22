@@ -1,0 +1,11 @@
+skill1,skill2,skill3,n_salary,median_raw,base_skill,n_base,med_base,delta
+docker,javascript,node.js,1,525000.0,javascript,90,130000.0,395000.0
+docker,javascript,react,1,525000.0,javascript,90,130000.0,395000.0
+docker,javascript,typescript,1,525000.0,javascript,90,130000.0,395000.0
+docker,javascript,английский язык,1,525000.0,javascript,90,130000.0,395000.0
+javascript,node.js,английский язык,1,525000.0,javascript,90,130000.0,395000.0
+docker,javascript,react native,1,525000.0,react native,110,150000.0,375000.0
+docker,javascript,sql,1,525000.0,sql,75,150000.0,375000.0
+docker,node.js,react,1,525000.0,react,61,150000.0,375000.0
+docker,node.js,react native,1,525000.0,react native,110,150000.0,375000.0
+docker,node.js,sql,1,525000.0,sql,75,150000.0,375000.0

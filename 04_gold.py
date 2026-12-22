@@ -46,6 +46,10 @@ def main() -> None:
         log.rule(f"ЭТАП 3. GOLD — витрина стеков, порог медианы n >= {min_n}")
         cat = get_catalog()
         cat.create_namespace_if_not_exists("gold")
+        # Нельзя писать вторую версию, пока первая не названа тегом hw3
+        if min_n != s.min_n_v1 and cat.table_exists(IDENTIFIER):
+            if "hw3" not in cat.load_table(IDENTIFIER).metadata.refs:
+                raise SystemExit("Сначала назови первую версию: python -X utf8 05_verify_hw3.py")
         spark = get_spark("stage3-gold")
 
         silver = cat.load_table(SILVER)
